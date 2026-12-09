@@ -1,0 +1,472 @@
+export type ChatRole = "user" | "assistant";
+
+export interface ChatMessage {
+  id: string;
+  role: ChatRole;
+  content: string;
+  createdAt: string;
+  serverMessageId?: number;
+  evidenceAvailable?: boolean | null;
+}
+
+export interface Candle {
+  time: number;
+  time_utc: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  tick_volume: number;
+  spread: number | null;
+}
+
+export interface MarketState {
+  phase: string;
+  evidence: string[];
+  range_expansion_ratio: number | null;
+  range_overlap_ratio: number | null;
+  structure: {
+    classification: string;
+    evidence: string[];
+    swing_highs: Array<{ time_utc: string; price: number }>;
+    swing_lows: Array<{ time_utc: string; price: number }>;
+  };
+  structural_direction: {
+    direction: string;
+    classification: string;
+    evidence: string[];
+  };
+  immediate_behavior: {
+    classification: string;
+    lookback_candles?: number;
+    range_overlap_ratio?: number | null;
+    up_closes?: number;
+    down_closes?: number;
+    evidence: string[];
+  };
+  volatility: {
+    classification: string;
+    expansion_ratio: number | null;
+    recent_mean_range: number | null;
+    baseline_mean_range: number | null;
+    evidence: string[];
+  };
+  price_progress: {
+    direction: string;
+    lookback_candles: number;
+    net_change: number | null;
+    directional_efficiency: number | null;
+    up_closes: number;
+    down_closes: number;
+    evidence: string[];
+  };
+  evidence_alignment: {
+    classification: string;
+    structural_direction?: string;
+    price_progress_direction?: string;
+    evidence: string[];
+  };
+  volume: {
+    kind: "tick_volume";
+    classification: string;
+    latest: number | null;
+    baseline: number | null;
+    relative_to_baseline: number | null;
+    note: string;
+  };
+}
+
+export interface MarketSnapshot {
+  symbol: string;
+  timeframe: "M15";
+  candles_used: number;
+  latest_completed_candle_utc: string;
+  latest_candles: Candle[];
+  market_state: MarketState;
+}
+
+export interface ServiceStatus {
+  mt5: {
+    connected: boolean;
+    symbol: string;
+    timeframe: "M15";
+  };
+  market_news: {
+    provider: string;
+    configured: boolean;
+  };
+  claude: {
+    enabled: boolean;
+    configured: boolean;
+    model: string | null;
+  };
+  telegram: {
+    enabled: boolean;
+    configured: boolean;
+    ready: boolean;
+  };
+}
+
+export interface MentorResponse {
+  answer: string;
+  market_snapshot: MarketSnapshot;
+  conversation_id: string;
+}
+
+export interface MarketHistoryItem {
+  id: number;
+  recorded_at_utc: string;
+  candle_time_utc: string;
+  snapshot: MarketSnapshot;
+  observations: Array<{ category: string; content: string }>;
+}
+
+export interface ConversationMessage {
+  id: number;
+  role: ChatRole;
+  content: string;
+  created_at_utc: string;
+}
+
+export interface ConversationResponse {
+  conversation_id: string;
+  messages: ConversationMessage[];
+}
+
+export interface ConversationArchiveItem {
+  conversation_id: string;
+  created_at_utc: string;
+  updated_at_utc: string;
+  first_user_message: string | null;
+  message_count: number;
+  assistant_message_count: number;
+  evidence_report_count: number;
+  has_evidence_reports: boolean;
+}
+
+export interface ConversationArchiveResponse {
+  items: ConversationArchiveItem[];
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
+export interface ConversationHistoryMessage extends ConversationMessage {
+  evidence_available: boolean;
+}
+
+export interface ConversationMessagesResponse {
+  conversation_id: string;
+  messages: ConversationHistoryMessage[];
+  has_more: boolean;
+  next_before_message_id: number | null;
+}
+
+export interface MarketNewsEntity {
+  symbol: string | null;
+  name: string;
+  sentiment_score: number | null;
+}
+
+export interface MarketNewsArticle {
+  id: string;
+  title: string;
+  description: string | null;
+  url: string;
+  source: string;
+  published_at_utc: string;
+  entities: MarketNewsEntity[];
+}
+
+export interface MarketNewsResponse {
+  source: string;
+  fetched_at_utc: string;
+  is_stale: boolean;
+  stale_reason?: string;
+  items: MarketNewsArticle[];
+}
+
+export type IntelligenceStatus = "available" | "partial" | "unavailable" | "unknown";
+export type DataFreshness = "fresh" | "stale" | "unknown" | "unavailable" | "not_applicable";
+
+export interface UnifiedMarketEvidence {
+  system: string;
+  evidence_type: string;
+  source: string;
+  identifier: string | null;
+  timeframe: string;
+  timestamp: string | null;
+  timestamp_status: string;
+  observation_period: string | null;
+  measurement: {
+    latest_close: number | null;
+    trend: string;
+    structure_classification: string;
+    phase: string;
+    volatility_classification: string;
+    volatility_expansion_ratio: number | null;
+  };
+  freshness: string;
+  quality_notes: string[];
+}
+
+export interface TimeframeIntelligence {
+  data_status: string;
+  latest_completed_candle: {
+    time_utc: string;
+    close: number;
+  } | null;
+  structure: {
+    trend: string;
+    classification: string;
+    recent_sequence?: { highs: string | null; lows: string | null };
+    swing_highs?: Array<{ time_utc: string; price: number }>;
+    swing_lows?: Array<{ time_utc: string; price: number }>;
+    evidence: string[];
+  };
+  price_behavior: {
+    phase: string;
+    volatility?: {
+      classification: string;
+      expansion_ratio: number | null;
+    };
+    price_progress?: {
+      direction: string;
+      lookback_candles: number;
+      net_change: number | null;
+      directional_efficiency: number | null;
+      evidence: string[];
+    } | null;
+    immediate_behavior?: {
+      classification: string;
+      range_overlap_ratio: number | null;
+      evidence: string[];
+    } | null;
+    range_overlap_ratio?: number | null;
+    evidence?: string[];
+  };
+  data_quality?: {
+    status: string;
+    limitations: string[];
+  };
+  evidence: UnifiedMarketEvidence;
+}
+
+export interface MacroObservation {
+  source: string;
+  series_id: string;
+  observation_period: string | null;
+  value: number | null;
+  unit: string | null;
+  freshness: string;
+  published_at: string | null;
+  retrieved_at: string | null;
+  source_url: string | null;
+  quality_notes: string[];
+}
+
+export interface MacroMetricEvidence {
+  metric: string;
+  source: string | null;
+  series_id: string | null;
+  status: string;
+  freshness: string;
+  observations: MacroObservation[];
+  calculated_changes: Record<string, unknown>;
+}
+
+export interface IntelligenceRelationship {
+  relationship?: string;
+  system?: string;
+  classification?: string | null;
+  evidence_type?: string;
+  description?: string | null;
+  supporting_evidence?: unknown[];
+  evidence?: unknown[];
+  relevant_timestamps?: string[];
+  limitations?: string[];
+}
+
+export interface MissingIntelligenceEvidence {
+  system: string;
+  item: string;
+  reason: string;
+}
+
+export interface UnifiedIntelligenceReport {
+  generated_at: string;
+  market_context: {
+    status: string;
+    symbol: string | null;
+    source_report_generated_at: string | null;
+    timeframes: Partial<Record<"D1" | "H4" | "M15", TimeframeIntelligence>>;
+    multi_timeframe_comparison: {
+      classification: string;
+      summary: string;
+      evidence: unknown[];
+    } | null;
+    conditions: Array<{
+      kind: string;
+      timeframe: string;
+      classification: string;
+      evidence: unknown[];
+    }>;
+  };
+  macro_context: {
+    status: string;
+    source_report_generated_at: string | null;
+    interest_rate_environment: Record<string, unknown> | null;
+    inflation_environment: Record<string, unknown> | null;
+    employment_environment: Record<string, unknown> | null;
+    metric_observations: MacroMetricEvidence[];
+    data_quality: Record<string, unknown> | null;
+    stale_metrics: string[];
+  };
+  upcoming_events: {
+    status: string;
+    source: string | null;
+    fetched_at_utc: string | null;
+    fetched_age_seconds: number | null;
+    is_stale: boolean | null;
+    upcoming_events: Array<{
+      name: string;
+      currency: string;
+      impact_level: string;
+      identifier: string | null;
+      source: string | null;
+      timestamp: string | null;
+      forecast: unknown;
+      previous: unknown;
+      freshness: string;
+      quality_notes: string[];
+      evidence?: unknown;
+    }>;
+  };
+  recent_news: {
+    status: string;
+    source: string | null;
+    fetched_at_utc: string | null;
+    fetched_age_seconds: number | null;
+    is_stale: boolean | null;
+    articles: Array<{
+      id: string | null;
+      title: string;
+      description: string | null;
+      url: string | null;
+      source: string | null;
+      published_at_utc: string | null;
+      freshness: string;
+      source_stale: boolean;
+      entity_relevance: {
+        gold: string;
+        usd: string;
+        matched_entities: Array<ReportNewsEntity>;
+      };
+      entities: Array<ReportNewsEntity>;
+      evidence: {
+        evidence_type: string;
+        source: string | null;
+        timestamp: string | null;
+        measurement?: Record<string, unknown>;
+        freshness?: string;
+        quality_notes?: string[];
+      };
+    }>;
+  };
+  cross_system_relationships: IntelligenceRelationship[];
+  evidence_agreements: IntelligenceRelationship[];
+  evidence_conflicts: IntelligenceRelationship[];
+  missing_evidence: MissingIntelligenceEvidence[];
+  data_quality: {
+    status: string;
+    systems: Record<string, string>;
+    market_data_freshness: string;
+  };
+  limitations: string[];
+}
+
+export interface ReportNewsEntity {
+  symbol: string | null;
+  name: string;
+  sentiment_score: number | null;
+}
+
+export interface LatestIntelligenceResponse {
+  status: IntelligenceStatus;
+  data_quality_status: "complete" | "partial" | "unavailable" | "unknown";
+  freshness: "fresh" | "stale" | "unknown";
+  report: UnifiedIntelligenceReport | null;
+  generated_at_utc: string | null;
+  captured_at_utc: string | null;
+  retrieved_at_utc: string;
+  reason: string | null;
+}
+
+export type SourceAvailability =
+  | "available"
+  | "unavailable"
+  | "stale"
+  | "unknown"
+  | "not_configured";
+
+export type SystemSourceId =
+  | "mt5"
+  | "us_treasury"
+  | "bls"
+  | "newswithwilly_calendar"
+  | "gold_news"
+  | "sqlite"
+  | "claude_api";
+
+export interface SystemSourceStatus {
+  source_id: SystemSourceId;
+  availability_status: SourceAvailability;
+  status_observed_at_utc: string | null;
+  last_successful_retrieval_utc: string | null;
+  latest_observation_timestamp_utc: string | null;
+  latest_observation_period: string | null;
+  freshness: DataFreshness;
+  error: string | null;
+  reason: string | null;
+}
+
+export interface SystemStatusResponse {
+  checked_at_utc: string;
+  latest_report_captured_at_utc: string | null;
+  sources: Record<SystemSourceId, SystemSourceStatus>;
+}
+
+export interface HistoricalEvidenceReport {
+  assistant_message_id: number;
+  response_created_at_utc: string;
+  captured_at_utc: string | null;
+  report: UnifiedIntelligenceReport | null;
+}
+
+export interface ConversationEvidenceResponse {
+  status: "available" | "unavailable";
+  conversation_id: string;
+  reports: HistoricalEvidenceReport[];
+  available_count: number;
+  missing_report_count: number;
+  reason: string | null;
+}
+
+export interface HistoricalMessageEvidenceResponse {
+  status: "available" | "unavailable";
+  conversation_id: string;
+  assistant_message_id: number;
+  response_created_at_utc: string;
+  captured_at_utc: string | null;
+  report: UnifiedIntelligenceReport | null;
+  reason: string | null;
+}
+
+export type Section =
+  | "overview"
+  | "intelligence"
+  | "mentor"
+  | "history"
+  | "system-status"
+  | "news"
+  | "settings";
