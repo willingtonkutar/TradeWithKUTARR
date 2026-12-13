@@ -382,10 +382,10 @@ def _calendar_context(
                 "upcoming_events": [],
             },
             [],
-            ["NewsWithWilly calendar report was not supplied."],
+            ["Economic Calendar report was not supplied."],
             [
                 {
-                    "system": "newswithwilly_calendar",
+                    "system": "economic_calendar",
                     "item": "calendar_events",
                     "reason": "No calendar report was supplied.",
                 }
@@ -398,21 +398,21 @@ def _calendar_context(
     limitations: list[str] = []
     missing: list[dict[str, Any]] = []
     if source_stale:
-        limitations.append("NewsWithWilly calendar snapshot is marked stale.")
+        limitations.append("Economic Calendar snapshot is marked stale.")
     if fetched is None:
         limitations.append(
-            "NewsWithWilly calendar has no usable timezone-aware fetched_at_utc timestamp."
+            "Economic Calendar has no usable timezone-aware fetched_at_utc timestamp."
         )
         missing.append(
             {
-                "system": "newswithwilly_calendar",
+                "system": "economic_calendar",
                 "item": "fetched_at_utc",
                 "reason": "Calendar snapshot retrieval time is unavailable.",
             }
         )
     elif fetched > now:
         limitations.append(
-            "NewsWithWilly calendar fetched_at_utc timestamp is later than report generation time."
+            "Economic Calendar fetched_at_utc timestamp is later than report generation time."
         )
 
     upcoming: list[dict[str, Any]] = []
@@ -422,7 +422,7 @@ def _calendar_context(
         if not isinstance(event, dict):
             missing.append(
                 {
-                    "system": "newswithwilly_calendar",
+                    "system": "economic_calendar",
                     "item": f"event_{index}",
                     "reason": "Calendar item is not an object.",
                 }
@@ -434,7 +434,7 @@ def _calendar_context(
         if not isinstance(name, str) or not name.strip():
             missing.append(
                 {
-                    "system": "newswithwilly_calendar",
+                    "system": "economic_calendar",
                     "item": f"event_{index}",
                     "reason": "Calendar item has no event name.",
                 }
@@ -443,7 +443,7 @@ def _calendar_context(
         if not isinstance(currency, str) or not isinstance(impact, str):
             missing.append(
                 {
-                    "system": "newswithwilly_calendar",
+                    "system": "economic_calendar",
                     "item": f"event_{index}",
                     "reason": "Calendar item is missing currency or impact_level.",
                 }
@@ -452,7 +452,7 @@ def _calendar_context(
         if not isinstance(event.get("id"), str) or not event.get("id"):
             missing.append(
                 {
-                    "system": "newswithwilly_calendar",
+                    "system": "economic_calendar",
                     "item": name,
                     "reason": "Calendar event has no stable identifier.",
                 }
@@ -462,7 +462,7 @@ def _calendar_context(
         original_time = event.get("timestamp_utc")
         event_time = _parse_aware_timestamp(original_time)
         evidence = {
-            "system": "newswithwilly_calendar",
+            "system": "economic_calendar",
             "evidence_type": "scheduled_economic_event",
             "source": event.get("source") or report.get("source"),
             "identifier": event.get("id"),
@@ -487,7 +487,7 @@ def _calendar_context(
         if event.get("actual") not in (None, ""):
             missing.append(
                 {
-                    "system": "newswithwilly_calendar",
+                    "system": "economic_calendar",
                     "item": event.get("id") or name,
                     "reason": "The calendar provides no verified actual-publication timestamp; only the scheduled timestamp is available.",
                 }
@@ -495,7 +495,7 @@ def _calendar_context(
         if event_time is None:
             missing.append(
                 {
-                    "system": "newswithwilly_calendar",
+                    "system": "economic_calendar",
                     "item": event.get("id") or name,
                     "reason": "Event has no valid timezone-aware timestamp_utc.",
                 }
@@ -983,7 +983,7 @@ def _build_relationships(
             for system, status in (
                 ("market_structure_brain", market_context["status"]),
                 ("macro_brain", macro_context["status"]),
-                ("newswithwilly_calendar", calendar_context["status"]),
+                ("economic_calendar", calendar_context["status"]),
             )
             if status in {"unavailable", "unknown", "partial", "stale"}
         ]
@@ -1086,7 +1086,7 @@ def build_intelligence_report(
     )
     _validate_report(
         calendar_report,
-        "NewsWithWilly calendar",
+        "Economic Calendar",
         ("items", "is_stale", "fetched_at_utc"),
     )
     _validate_report(
@@ -1119,7 +1119,7 @@ def build_intelligence_report(
             if not isinstance(macro_brain_report[section], dict):
                 raise ValueError(f"Macro Brain {section} must be an object.")
     for name, report in (
-        ("NewsWithWilly calendar", calendar_report),
+        ("Economic Calendar", calendar_report),
         ("Gold News", gold_news_report),
     ):
         if report is not None:
@@ -1188,7 +1188,7 @@ def build_intelligence_report(
     system_statuses = {
         "market_structure_brain": market["status"],
         "macro_brain": macro["status"],
-        "newswithwilly_calendar": calendar["status"],
+        "economic_calendar": calendar["status"],
         "gold_news": news["status"],
     }
     unavailable_count = sum(

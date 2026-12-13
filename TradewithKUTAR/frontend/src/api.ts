@@ -10,8 +10,13 @@ import type {
   ServiceStatus,
   ChatRole,
   ConversationEvidenceResponse,
+  EconomicCalendarResponse,
   LatestIntelligenceResponse,
   SystemStatusResponse,
+  MacroMentorConversationResponse,
+  MacroMentorEvidenceResponse,
+  MacroMentorResponse,
+  MacroSnapshot,
 } from "./types";
 
 interface ConversationTurn {
@@ -27,7 +32,21 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   });
-  const body: unknown = await response.json();
+  const responseText = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(responseText);
+  } catch {
+    const detail = responseText.replace(/\s+/g, " ").trim().slice(0, 240);
+    if (!response.ok) {
+      throw new Error(
+        detail
+          ? `Request failed (${response.status}): ${detail}`
+          : `Request failed (${response.status}).`,
+      );
+    }
+    throw new Error(`The server returned invalid JSON (${response.status}).`);
+  }
 
   if (!response.ok) {
     const detail =
@@ -41,6 +60,42 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function getMarketSnapshot(): Promise<MarketSnapshot> {
   return requestJson<MarketSnapshot>("/api/market/snapshot");
+}
+
+export function getMacroSnapshot(): Promise<MacroSnapshot> {
+  return requestJson<MacroSnapshot>("/api/macro/snapshot", { method: "POST" });
+}
+
+export function getLatestMacroSnapshot(): Promise<MacroSnapshot> {
+  return requestJson<MacroSnapshot>("/api/macro/latest");
+}
+
+export function askMacroMentor(
+  question: string,
+  conversationId: string,
+): Promise<MacroMentorResponse> {
+  return requestJson<MacroMentorResponse>("/api/macro/ask", {
+    method: "POST",
+    body: JSON.stringify({ question, conversation_id: conversationId }),
+  });
+}
+
+export function getMacroMentorConversation(
+  conversationId: string,
+  limit = 100,
+): Promise<MacroMentorConversationResponse> {
+  return requestJson<MacroMentorConversationResponse>(
+    `/api/macro/conversations/${encodeURIComponent(conversationId)}?limit=${limit}`,
+  );
+}
+
+export function getMacroMentorEvidence(
+  conversationId: string,
+  assistantMessageId: number,
+): Promise<MacroMentorEvidenceResponse> {
+  return requestJson<MacroMentorEvidenceResponse>(
+    `/api/macro/conversations/${encodeURIComponent(conversationId)}/messages/${assistantMessageId}/context`,
+  );
 }
 
 export function getServiceStatus(): Promise<ServiceStatus> {
@@ -61,6 +116,18 @@ export function getMarketHistory(limit = 50): Promise<{ items: MarketHistoryItem
 
 export function getMarketNews(limit = 3): Promise<MarketNewsResponse> {
   return requestJson<MarketNewsResponse>(`/api/news/feed?limit=${limit}`);
+}
+
+export function getEconomicCalendar(week?: string): Promise<EconomicCalendarResponse> {
+  const query = new URLSearchParams({ limit: "60" });
+  if (week) query.set("week", week);
+  return requestJson<EconomicCalendarResponse>(`/api/calendar?${query.toString()}`);
+}
+
+export function refreshEconomicCalendar(): Promise<EconomicCalendarResponse> {
+  return requestJson<EconomicCalendarResponse>("/api/calendar/refresh?limit=60", {
+    method: "POST",
+  });
 }
 
 export function getConversation(conversationId: string): Promise<ConversationResponse> {

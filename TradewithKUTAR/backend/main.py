@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import sqlite3
+from contextlib import asynccontextmanager, suppress
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -12,7 +15,18 @@ from fastapi import FastAPI, HTTPException, Path, Query
 from pydantic import BaseModel, Field, field_validator
 
 from backend import config, storage
+from backend.calendar_service import (
+    CalendarServiceError,
+    calendar_poll_loop,
+    get_calendar_report,
+    refresh_calendar_report,
+)
 from backend.intelligence_context import build_unified_evidence_report
+from backend.macro_context import (
+    build_macro_snapshot as build_persisted_macro_snapshot,
+    get_saved_macro_snapshot,
+)
+from backend.macro_feeds import collect_macro_source_data
 from backend.market_news import MARKETAUX_CACHE_KEY
 from backend.market_data import get_completed_m15_candles
 from backend.market_state import summarize_market
@@ -20,17 +34,38 @@ from backend.market_structure import analyze_structure
 from backend.mentor import (
     MentorConfigurationError,
     MentorProviderError,
+    answer_macro_question,
     answer_question,
 )
-from backend.mt5_connection import MT5ConnectionError, check_mt5_connection
+from backend.mt5_connection import MT5ConnectionError
 from backend.market_news import MarketNewsError, market_news_service
 from backend.telegram_alerts import TelegramAlertError, send_alert
 from backend.volume_analysis import analyze_tick_volume
 
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    storage.initialize_database()
+    migrated_events = storage.migrate_legacy_calendar_database()
+    if migrated_events:
+        logger.info("Migrated %d saved calendar events from the legacy database.", migrated_events)
+    poll_task = asyncio.create_task(calendar_poll_loop())
+    try:
+        yield
+    finally:
+        poll_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await poll_task
+
+
 app = FastAPI(
-    title="TradeWithKUTAR — 15M Market Mentor",
-    description="Local, read-only XAUUSD M15 market observations and mentor endpoints.",
+    title="TradeWithKUTAR — Gold Macro Mentor",
+    description="Local macro observations and a macro-only XAUUSD mentor.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 
@@ -42,6 +77,19 @@ class ConversationTurn(BaseModel):
 class MentorQuestion(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     history: list[ConversationTurn] = Field(default_factory=list, max_length=8)
+    conversation_id: UUID | None = None
+
+    @field_validator("question")
+    @classmethod
+    def question_must_not_be_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Question cannot be blank.")
+        return value
+
+
+class MacroMentorQuestion(BaseModel):
+    question: str = Field(min_length=3, max_length=2000)
     conversation_id: UUID | None = None
 
     @field_validator("question")
@@ -404,13 +452,13 @@ def _macro_source_status(
 def _calendar_source_status(report: dict[str, Any] | None) -> dict[str, Any]:
     if report is None:
         return _unknown_source(
-            "newswithwilly_calendar",
-            "No saved report is available; the calendar URL is not probed by this endpoint.",
+            "economic_calendar",
+            "No saved report is available; the calendar providers are not probed by this endpoint.",
         )
     calendar = report.get("upcoming_events")
     if not isinstance(calendar, dict):
         return _unknown_source(
-            "newswithwilly_calendar",
+            "economic_calendar",
             "The saved report has no calendar evidence.",
         )
     raw_status = calendar.get("status")
@@ -423,7 +471,7 @@ def _calendar_source_status(report: dict[str, Any] | None) -> dict[str, Any]:
         "unavailable",
     }:
         return _unknown_source(
-            "newswithwilly_calendar",
+            "economic_calendar",
             "The saved report does not contain a recognized calendar status.",
         )
     freshness = (
@@ -434,7 +482,7 @@ def _calendar_source_status(report: dict[str, Any] | None) -> dict[str, Any]:
         else "unknown"
     )
     return {
-        "source_id": "newswithwilly_calendar",
+        "source_id": "economic_calendar",
         "availability_status": _availability(raw_status),
         "status_observed_at_utc": _utc_timestamp(report.get("generated_at")),
         "last_successful_retrieval_utc": fetched_at,
@@ -446,7 +494,7 @@ def _calendar_source_status(report: dict[str, Any] | None) -> dict[str, Any]:
             if raw_status in {"unavailable", "stale"}
             else None
         ),
-        "reason": "Status reflects the last saved report; this endpoint does not contact NewsWithWilly.",
+        "reason": "Status reflects the last saved report; this endpoint does not contact calendar providers.",
     }
 
 
@@ -535,7 +583,7 @@ def build_market_snapshot() -> dict:
     volume = analyze_tick_volume(candles)
     state = summarize_market(candles, structure, volume)
     snapshot = {
-        "symbol": config.MT5_SYMBOL,
+        "symbol": config.LEGACY_MARKET_SYMBOL,
         "timeframe": "M15",
         "candles_used": len(candles),
         "latest_completed_candle_utc": candles[-1]["time_utc"],
@@ -605,33 +653,16 @@ def system_status() -> dict[str, Any]:
     report = report_record.get("report") if report_record else None
     if report_invalid:
         report = None
-    market_context = report.get("market_context") if isinstance(report, dict) else None
-    timeframes = market_context.get("timeframes") if isinstance(market_context, dict) else None
-    m15 = timeframes.get("M15") if isinstance(timeframes, dict) else None
-    m15_candle = (
-        m15.get("latest_completed_candle")
-        if isinstance(m15, dict)
-        else None
-    )
-    mt5_observation = (
-        _utc_timestamp(m15_candle.get("time_utc"))
-        if isinstance(m15_candle, dict)
-        else None
-    )
-    mt5_connected = check_mt5_connection()
     mt5_status = {
         "source_id": "mt5",
-        "availability_status": "available" if mt5_connected else "unavailable",
+        "availability_status": "unavailable",
         "status_observed_at_utc": now_utc,
         "last_successful_retrieval_utc": None,
-        "latest_observation_timestamp_utc": mt5_observation,
+        "latest_observation_timestamp_utc": None,
         "latest_observation_period": None,
         "freshness": "unknown",
-        "error": None if mt5_connected else "MT5 terminal or symbol/account check failed.",
-        "reason": (
-            "The live check verifies terminal, account, and symbol access; "
-            "the exact candle retrieval time and a market-data stale threshold are not recorded."
-        ),
+        "error": "MT5 integration is disabled.",
+        "reason": "Legacy MT5 code is retained but cannot connect to a terminal or retrieve new data.",
     }
 
     treasury_status = _macro_source_status(
@@ -718,7 +749,7 @@ def system_status() -> dict[str, Any]:
         report_reason = "The stored unified report is malformed; source status from it is unknown."
         treasury_status = _unknown_source("us_treasury", report_reason)
         bls_status = _unknown_source("bls", report_reason)
-        calendar_status = _unknown_source("newswithwilly_calendar", report_reason)
+        calendar_status = _unknown_source("economic_calendar", report_reason)
 
     return {
         "checked_at_utc": now_utc,
@@ -727,7 +758,7 @@ def system_status() -> dict[str, Any]:
             "mt5": mt5_status,
             "us_treasury": treasury_status,
             "bls": bls_status,
-            "newswithwilly_calendar": calendar_status,
+            "economic_calendar": calendar_status,
             "gold_news": news_status,
             "sqlite": sqlite_status,
             "claude_api": claude_status,
@@ -743,11 +774,6 @@ def health() -> dict[str, str]:
 @app.get("/api/status")
 def service_status() -> dict:
     return {
-        "mt5": {
-            "connected": check_mt5_connection(),
-            "symbol": config.MT5_SYMBOL,
-            "timeframe": "M15",
-        },
         "claude": {
             "enabled": config.ENABLE_CLAUDE,
             "configured": bool(config.CLAUDE_API_KEY),
@@ -771,6 +797,160 @@ def service_status() -> dict:
             ),
         },
     }
+
+
+@app.get("/api/calendar")
+def economic_calendar(
+    limit: int = Query(default=60, ge=1, le=100),
+    week: date | None = Query(default=None),
+) -> dict[str, Any]:
+    if week is not None and week.weekday() != 0:
+        raise HTTPException(
+            status_code=422,
+            detail="The week parameter must be a Monday.",
+        )
+    try:
+        return get_calendar_report(limit=limit, week=week)
+    except CalendarServiceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/macro/snapshot")
+@app.post("/api/macro/snapshot")
+def macro_snapshot() -> dict[str, Any]:
+    """Collect and persist macro context without connecting to MT5."""
+    collected = collect_macro_source_data(refresh_tier_one_calendar=True)
+    try:
+        return build_persisted_macro_snapshot(collected)
+    except sqlite3.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not persist the macro snapshot to local SQLite.",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Macro source data could not be normalized for storage.",
+        ) from exc
+
+
+@app.get("/api/macro/latest")
+def latest_macro_snapshot() -> dict[str, Any]:
+    """Return the latest persisted macro context without refreshing providers."""
+    try:
+        return get_saved_macro_snapshot()
+    except sqlite3.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not read the macro snapshot from local SQLite.",
+        ) from exc
+
+
+@app.post("/api/macro/ask")
+def ask_macro_mentor(request: MacroMentorQuestion) -> dict[str, Any]:
+    try:
+        macro_context = get_saved_macro_snapshot()
+        if not macro_context.get("captured_at_utc"):
+            raise HTTPException(
+                status_code=409,
+                detail="No macro snapshot is saved yet. Refresh macro data first.",
+            )
+        conversation_id = str(request.conversation_id or uuid4())
+        history = storage.get_macro_mentor_context(conversation_id)
+        answer = answer_macro_question(
+            request.question,
+            macro_context,
+            history,
+        )
+        storage.save_macro_mentor_turns(
+            conversation_id,
+            request.question,
+            answer,
+            macro_context,
+        )
+    except HTTPException:
+        raise
+    except sqlite3.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Macro mentor history or evidence is unavailable in local SQLite.",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="The saved macro snapshot or mentor history is malformed.",
+        ) from exc
+    except MentorConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except MentorProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "answer": answer,
+        "conversation_id": conversation_id,
+        "macro_context": macro_context,
+    }
+
+
+@app.get("/api/macro/conversations/{conversation_id}")
+def read_macro_mentor_conversation(
+    conversation_id: UUID,
+    limit: int = Query(default=100, ge=1, le=storage.MAX_HISTORY_LIMIT),
+) -> dict[str, Any]:
+    identifier = str(conversation_id)
+    try:
+        messages = storage.get_macro_mentor_conversation(identifier, limit)
+    except sqlite3.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Macro mentor conversation history is unavailable.",
+        ) from exc
+    return {"conversation_id": identifier, "messages": messages}
+
+
+@app.get(
+    "/api/macro/conversations/{conversation_id}/messages/{assistant_message_id}/context"
+)
+def read_macro_mentor_message_context(
+    conversation_id: UUID,
+    assistant_message_id: int = Path(ge=1),
+) -> dict[str, Any]:
+    try:
+        context = storage.get_macro_mentor_message_context(
+            str(conversation_id),
+            assistant_message_id,
+        )
+    except sqlite3.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Saved macro mentor evidence is unavailable.",
+        ) from exc
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Saved macro mentor evidence is malformed.",
+        ) from exc
+    if context is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Macro mentor response not found in this conversation.",
+        )
+    return context
+
+
+@app.get("/api/macro/sources")
+def macro_source_snapshot() -> dict[str, Any]:
+    """Fetch the added free macro feeds; this endpoint does not persist snapshots."""
+    return collect_macro_source_data()
+
+
+@app.post("/api/calendar/refresh")
+def refresh_economic_calendar(
+    limit: int = Query(default=60, ge=1, le=100),
+) -> dict[str, Any]:
+    try:
+        return refresh_calendar_report(limit=limit)
+    except CalendarServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.get("/api/market/snapshot")

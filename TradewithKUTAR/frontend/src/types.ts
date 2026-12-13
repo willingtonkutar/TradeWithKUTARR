@@ -86,11 +86,6 @@ export interface MarketSnapshot {
 }
 
 export interface ServiceStatus {
-  mt5: {
-    connected: boolean;
-    symbol: string;
-    timeframe: "M15";
-  };
   market_news: {
     provider: string;
     configured: boolean;
@@ -111,6 +106,163 @@ export interface MentorResponse {
   answer: string;
   market_snapshot: MarketSnapshot;
   conversation_id: string;
+}
+
+export interface MacroChange {
+  status: string;
+  observations_back: number;
+  delta: number | null;
+  percent_change: number | null;
+  from_period: string | null;
+}
+
+export interface MacroObservationSnapshot {
+  metric: string;
+  series_id: string;
+  source: string;
+  current: {
+    value: number | null;
+    unit: string;
+    observation_period: string;
+    retrieved_at_utc: string;
+    published_at_utc: string | null;
+    status: string;
+    freshness: string;
+    source_url: string | null;
+    source_metadata: Record<string, unknown>;
+  };
+  history_count: number;
+  changes: {
+    one_observation: MacroChange;
+    five_observations: MacroChange;
+  };
+}
+
+export interface MacroReleaseEvent {
+  event_id: string | null;
+  name: string;
+  category: string;
+  scheduled_at_utc: string;
+  previous: string | null;
+  revised_previous: string | null;
+  forecast: string | null;
+  actual: string | null;
+  numeric_forecast: number | null;
+  numeric_actual: number | null;
+  surprise_delta: number | null;
+  surprise_percent: number | null;
+  surprise_unit: string | null;
+  status: string;
+  release_status: "upcoming" | "awaiting_actual" | "reported" | "not_reported" | string;
+  freshness: string;
+  source: string;
+  captured_at_utc: string;
+  source_metadata: Record<string, unknown>;
+}
+
+export interface CotPositioningReport {
+  report_date: string;
+  status: string;
+  freshness: string;
+  managed_money_long: number | null;
+  managed_money_short: number | null;
+  managed_money_net_positioning: number | null;
+  producer_merchant_long: number | null;
+  producer_merchant_short: number | null;
+  producer_merchant_net_positioning: number | null;
+  long_change: number | null;
+  short_change: number | null;
+  net_change: number | null;
+  action_label: string;
+}
+
+export interface CotPositioningContext {
+  status: string;
+  headline: string;
+  summary: string;
+  report_count: number;
+  latest: CotPositioningReport | null;
+  weekly_flow: {
+    action: string;
+    long_change: number | null;
+    short_change: number | null;
+    net_change: number | null;
+    longs_added: number | null;
+    longs_closed: number | null;
+    shorts_added: number | null;
+    shorts_covered: number | null;
+  };
+  crowding: {
+    status: string;
+    percentile: number | null;
+    classification: string;
+    reports_used: number;
+    reports_required: number;
+  };
+  history: CotPositioningReport[];
+}
+
+export interface MacroFactor {
+  status: string;
+  classification: string;
+  description: string;
+  metrics: string[] | Array<{
+    metric: string;
+    value: number | null;
+    unit: string;
+    observation_period: string;
+    one_observation_delta: number | null;
+    freshness: string;
+  }>;
+}
+
+export interface MacroSnapshot {
+  status: "available" | "partial" | "unavailable" | string;
+  captured_at_utc: string | null;
+  sources: Record<string, unknown>;
+  observations: MacroObservationSnapshot[];
+  release_events: MacroReleaseEvent[];
+  reason: string | null;
+  collection_id?: number;
+  cot_positioning?: CotPositioningContext;
+  macro_summary: {
+    classification: string;
+    rates: MacroFactor;
+    dollar: MacroFactor;
+    quality: {
+      stale_metrics: string[];
+      unavailable_metrics: string[];
+      insufficient_comparisons: string[];
+    };
+    notes: string[];
+  };
+}
+
+export interface MacroMentorMessage {
+  id: number;
+  role: ChatRole;
+  content: string;
+  created_at_utc: string;
+  evidence_available: boolean;
+}
+
+export interface MacroMentorConversationResponse {
+  conversation_id: string;
+  messages: MacroMentorMessage[];
+}
+
+export interface MacroMentorResponse {
+  answer: string;
+  conversation_id: string;
+  macro_context: MacroSnapshot;
+}
+
+export interface MacroMentorEvidenceResponse {
+  conversation_id: string;
+  assistant_message_id: number;
+  response_created_at_utc: string;
+  captured_at_utc: string;
+  macro_context: MacroSnapshot;
 }
 
 export interface MarketHistoryItem {
@@ -184,6 +336,36 @@ export interface MarketNewsResponse {
   is_stale: boolean;
   stale_reason?: string;
   items: MarketNewsArticle[];
+}
+
+export interface EconomicCalendarEvent {
+  id: string;
+  name: string;
+  timestamp_utc: string;
+  currency: string;
+  impact_level: string;
+  previous: string | null;
+  revised_previous: string | null;
+  forecast: string | null;
+  actual: string | null;
+  release_status: "upcoming" | "awaiting_actual" | "reported" | "not_reported";
+  polling_status: string;
+  poll_attempt_count: number;
+  next_poll_at_utc: string | null;
+  url: string | null;
+  source: string;
+}
+
+export interface EconomicCalendarResponse {
+  source: string;
+  fetched_at_utc: string | null;
+  is_stale: boolean;
+  last_error: string | null;
+  warning: string | null;
+  week_start: string;
+  current_week: string;
+  available_weeks: string[];
+  items: EconomicCalendarEvent[];
 }
 
 export type IntelligenceStatus = "available" | "partial" | "unavailable" | "unknown";
@@ -413,7 +595,7 @@ export type SystemSourceId =
   | "mt5"
   | "us_treasury"
   | "bls"
-  | "newswithwilly_calendar"
+  | "economic_calendar"
   | "gold_news"
   | "sqlite"
   | "claude_api";
@@ -463,10 +645,8 @@ export interface HistoricalMessageEvidenceResponse {
 }
 
 export type Section =
-  | "overview"
-  | "intelligence"
-  | "mentor"
-  | "history"
-  | "system-status"
+  | "macro-mentor"
+  | "cot-positioning"
+  | "calendar"
   | "news"
   | "settings";

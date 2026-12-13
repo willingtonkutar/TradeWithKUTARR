@@ -3,9 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import requests
-
-from backend import config
+from backend.calendar_service import CalendarServiceError, get_calendar_report
 from backend.intelligence_engine import build_intelligence_report
 from backend.macro_analysis import analyze_macro_data
 from backend.macro_brain import build_macro_brain_report
@@ -18,32 +16,13 @@ logger = logging.getLogger(__name__)
 
 def _calendar_report() -> dict[str, Any] | None:
     try:
-        response = requests.get(
-            config.NEWS_WITH_WILLY_CALENDAR_URL,
-            timeout=config.NEWS_WITH_WILLY_TIMEOUT_SECONDS,
-        )
-        response.raise_for_status()
-        report = response.json()
-    except (requests.RequestException, ValueError) as exc:
+        return get_calendar_report()
+    except CalendarServiceError as exc:
         logger.warning(
-            "NewsWithWilly calendar is unavailable (%s).",
+            "Economic calendar is unavailable (%s).",
             type(exc).__name__,
         )
         return None
-
-    if (
-        not isinstance(report, dict)
-        or not isinstance(report.get("items"), list)
-        or not isinstance(report.get("is_stale"), bool)
-        or "fetched_at_utc" not in report
-        or (
-            report.get("fetched_at_utc") is not None
-            and not isinstance(report.get("fetched_at_utc"), str)
-        )
-    ):
-        logger.warning("NewsWithWilly calendar returned an invalid response shape.")
-        return None
-    return report
 
 
 def _gold_news_report() -> dict[str, Any] | None:

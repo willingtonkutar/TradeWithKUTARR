@@ -29,6 +29,24 @@ MENTOR_SYSTEM_PROMPT = (
     "volume, not consolidated traded volume. Do not imply macroeconomic observations "
     "necessarily explain gold price movements."
 )
+MACRO_MENTOR_SYSTEM_PROMPT = (
+    "You are the TradeWithKUTAR Gold Macro Mentor: a clear, conversational "
+    "institutional macro desk colleague speaking to a trader who reads their own "
+    "charts. Use only the supplied saved macro context and conversation. Never use "
+    "or ask for M15, H4, D1, MT5, candles, market structure, or tick volume. Do not "
+    "invent prices, releases, forecasts, rate-cut probabilities, flows, or causes. "
+    "Explain in plain English what the relevant evidence means for XAUUSD across "
+    "real and nominal yields (DFII10, DGS2, DGS10, T10YIE), the dollar and USDJPY, "
+    "Tier-1 actual-versus-forecast surprises or pending releases, COT positioning, "
+    "and the optional spot-gold reference. Translate relevant moves into gold "
+    "headwinds, tailwinds, rate pressure, dollar confirmation, or event risk. Treat "
+    "spot gold only as a price anchor, not a macro driver; do not infer crowding "
+    "without an explicit measure. Start with the direct answer, not a disclaimer, "
+    "data-quality warning, or timestamp. Mention a pending or stale value briefly "
+    "only when it directly changes the answer. Keep responses concise and focused "
+    "on why gold cares. Do not provide buy/sell calls, entries, exits, or position "
+    "sizing."
+)
 
 HISTORY_TOOLS = [
     {
@@ -172,7 +190,12 @@ def _tool_result(
     }
 
 
-def _request_claude(messages: list[dict[str, Any]]) -> dict[str, Any]:
+def _request_claude(
+    messages: list[dict[str, Any]],
+    *,
+    system_prompt: str = MENTOR_SYSTEM_PROMPT,
+    tools: list[dict[str, Any]] | None = HISTORY_TOOLS,
+) -> dict[str, Any]:
     headers = {
         "x-api-key": config.CLAUDE_API_KEY,
         "anthropic-version": "2023-06-01",
@@ -181,10 +204,11 @@ def _request_claude(messages: list[dict[str, Any]]) -> dict[str, Any]:
     payload = {
         "model": config.CLAUDE_MODEL,
         "max_tokens": 900,
-        "system": MENTOR_SYSTEM_PROMPT,
+        "system": system_prompt,
         "messages": messages,
-        "tools": HISTORY_TOOLS,
     }
+    if tools is not None:
+        payload["tools"] = tools
     try:
         response = requests.post(
             ANTHROPIC_MESSAGES_URL,
@@ -277,3 +301,49 @@ def answer_question(
         )
 
     raise MentorProviderError("Claude did not finish its response.")
+
+
+def answer_macro_question(
+    question: str,
+    macro_context: dict[str, Any],
+    conversation_history: list[dict[str, str]] | None = None,
+) -> str:
+    if not config.ENABLE_CLAUDE:
+        raise MentorConfigurationError(
+            "Claude is disabled. Set ENABLE_CLAUDE=true in the local .env file to enable it."
+        )
+    if not config.CLAUDE_API_KEY:
+        raise MentorConfigurationError(
+            "Claude is not configured. Add CLAUDE_API_KEY to the local .env file."
+        )
+
+    messages: list[dict[str, Any]] = [
+        {"role": turn["role"], "content": turn["content"].strip()}
+        for turn in (conversation_history or [])[-8:]
+        if turn.get("role") in ("user", "assistant") and turn.get("content", "").strip()
+    ]
+    messages.append(
+        {
+            "role": "user",
+            "content": (
+                "Saved macro context for this answer (the only current market evidence):\n"
+                f"{json.dumps(macro_context, ensure_ascii=True, separators=(',', ':'))}\n\n"
+                f"Current question: {question.strip()}"
+            ),
+        }
+    )
+    body = _request_claude(
+        messages,
+        system_prompt=MACRO_MENTOR_SYSTEM_PROMPT,
+        tools=None,
+    )
+    answer = "\n".join(
+        block["text"]
+        for block in body["content"]
+        if isinstance(block, dict)
+        and block.get("type") == "text"
+        and isinstance(block.get("text"), str)
+    ).strip()
+    if not answer:
+        raise MentorProviderError("Claude returned an empty macro mentor answer.")
+    return answer

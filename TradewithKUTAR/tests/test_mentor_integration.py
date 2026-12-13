@@ -52,8 +52,6 @@ class MentorIntegrationTests(unittest.TestCase):
                 }
             ],
         }
-        calendar_response = Mock()
-        calendar_response.json.return_value = calendar_report
         candles = make_candles("rising", count=40)
         snapshot = {
             "symbol": "XAUUSD",
@@ -94,8 +92,8 @@ class MentorIntegrationTests(unittest.TestCase):
                     return_value=FIXED_NOW,
                 ),
                 patch(
-                    "backend.intelligence_context.requests.get",
-                    return_value=calendar_response,
+                    "backend.intelligence_context.get_calendar_report",
+                    return_value=calendar_report,
                 ) as get_calendar,
                 patch(
                     "backend.intelligence_context.market_news_service.feed",
@@ -117,10 +115,7 @@ class MentorIntegrationTests(unittest.TestCase):
                     [call.args[0] for call in get_candles.call_args_list],
                     ["D1", "H4", "M15"],
                 )
-                get_calendar.assert_called_once_with(
-                    config.NEWS_WITH_WILLY_CALENDAR_URL,
-                    timeout=config.NEWS_WITH_WILLY_TIMEOUT_SECONDS,
-                )
+                get_calendar.assert_called_once_with()
                 get_news.assert_called_once_with()
                 self.assertEqual(
                     set(result),

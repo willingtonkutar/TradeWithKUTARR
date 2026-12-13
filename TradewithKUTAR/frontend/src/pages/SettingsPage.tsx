@@ -40,25 +40,6 @@ function SettingsPage({
 
       <div className="settings-grid">
         <ServiceCard
-          eyebrow="MARKET DATA"
-          title="MetaTrader 5"
-          icon="M"
-          state={
-            loading
-              ? "Checking terminal…"
-              : status
-                ? status.mt5.connected ? "Connected" : "Not connected"
-                : "Unavailable"
-          }
-          healthy={status?.mt5.connected ?? false}
-          detail={
-            status
-              ? `${status.mt5.symbol} · ${status.mt5.timeframe} · completed candles only`
-              : "Could not read the local backend status."
-          }
-          footer="Read-only data access · No orders are sent"
-        />
-        <ServiceCard
           eyebrow="AI PROVIDER"
           title="Claude"
           icon="✳"

@@ -294,13 +294,13 @@ def build_market_structure_report() -> dict[str, Any]:
         for limitation in report["data_quality"]["limitations"]
     ]
     return {
-        "symbol": config.MT5_SYMBOL,
+        "symbol": config.LEGACY_MARKET_SYMBOL,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "timeframes": reports,
         "multi_timeframe_comparison": _compare_timeframes(reports),
         "data_quality": {
             "status": overall_status,
-            "requested_candles_per_timeframe": config.MT5_CANDLE_COUNT,
+            "requested_candles_per_timeframe": config.LEGACY_MARKET_CANDLE_COUNT,
             "unavailable_timeframes": unavailable,
             "insufficient_timeframes": insufficient,
         },

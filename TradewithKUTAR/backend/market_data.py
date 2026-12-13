@@ -28,7 +28,7 @@ def get_completed_candles(
             f"Unsupported timeframe {timeframe!r}. Use D1, H4, or M15."
         )
 
-    requested_count = config.MT5_CANDLE_COUNT if count is None else count
+    requested_count = config.LEGACY_MARKET_CANDLE_COUNT if count is None else count
     minimum_candles = MINIMUM_CANDLES_BY_TIMEFRAME[timeframe]
     if requested_count < minimum_candles:
         raise ValueError(
@@ -37,7 +37,7 @@ def get_completed_candles(
 
     with mt5_session() as terminal:
         rates = terminal.copy_rates_from_pos(
-            config.MT5_SYMBOL,
+            config.LEGACY_MARKET_SYMBOL,
             getattr(terminal, TIMEFRAME_CONSTANTS[timeframe]),
             0,
             requested_count + 1,

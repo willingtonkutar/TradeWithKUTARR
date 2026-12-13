@@ -329,7 +329,7 @@ class IntelligenceEngineTests(unittest.TestCase):
             any(
                 item["item"] == "fetched_at_utc"
                 for item in report["missing_evidence"]
-                if item["system"] == "newswithwilly_calendar"
+                if item["system"] == "economic_calendar"
             )
         )
 

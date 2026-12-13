@@ -9,7 +9,7 @@ from backend.market_data import (
     get_completed_candles,
     get_completed_m15_candles,
 )
-from backend.mt5_connection import MT5ConnectionError
+from backend.mt5_connection import MT5ConnectionError, check_mt5_connection, mt5_session
 
 
 class FakeRate(dict):
@@ -54,6 +54,12 @@ def make_rates(count):
 
 
 class MarketDataTests(unittest.TestCase):
+    def test_mt5_connection_is_permanently_disabled(self):
+        with self.assertRaisesRegex(MT5ConnectionError, "MT5 integration is disabled"):
+            mt5_session()
+
+        self.assertFalse(check_mt5_connection())
+
     def test_supported_timeframes_use_correct_constants_and_exclude_forming_bar(self):
         timeframe_constants = {"D1": 1440, "H4": 240, "M15": 15}
         rates = make_rates(MINIMUM_CANDLES + 1)

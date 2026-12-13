@@ -22,7 +22,7 @@ const SOURCES: Array<{ id: SystemSourceId; title: string }> = [
   { id: "mt5", title: "MT5" },
   { id: "us_treasury", title: "U.S. Treasury" },
   { id: "bls", title: "Bureau of Labor Statistics" },
-  { id: "newswithwilly_calendar", title: "NewsWithWilly calendar" },
+  { id: "economic_calendar", title: "Economic Calendar" },
   { id: "gold_news", title: "Gold News" },
   { id: "sqlite", title: "SQLite storage" },
   { id: "claude_api", title: "Claude API" },

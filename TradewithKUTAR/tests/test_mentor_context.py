@@ -6,11 +6,60 @@ from backend.mentor import (
     MentorConfigurationError,
     MentorProviderError,
     _tool_result,
+    answer_macro_question,
     answer_question,
 )
 
 
 class MentorContextTests(unittest.TestCase):
+    def test_macro_mentor_sends_only_saved_macro_context_without_history_tools(self):
+        macro_context = {
+            "captured_at_utc": "2026-12-11T16:00:00+00:00",
+            "macro_summary": {
+                "classification": "tailwind",
+                "rates": {"classification": "tailwind"},
+                "dollar": {"classification": "mixed"},
+            },
+            "observations": [
+                {"metric": "real_10_year_treasury_yield", "value": 1.8}
+            ],
+            "release_events": [
+                {"name": "CPI", "status": "pending", "forecast": "3.1%"}
+            ],
+        }
+        response = Mock()
+        response.json.return_value = {
+            "content": [
+                {"type": "text", "text": "Easing real yields are supporting gold."}
+            ]
+        }
+        history = [
+            {"role": "user", "content": "What changed?"},
+            {"role": "assistant", "content": "The dollar was mixed."},
+        ]
+
+        with (
+            patch.object(config, "ENABLE_CLAUDE", True),
+            patch.object(config, "CLAUDE_API_KEY", "macro-test-key"),
+            patch("backend.mentor.requests.post", return_value=response) as post,
+        ):
+            answer = answer_macro_question(
+                "What is the macro picture now?",
+                macro_context,
+                history,
+            )
+
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(answer, "Easing real yields are supporting gold.")
+        self.assertIn("gold macro mentor", payload["system"].lower())
+        self.assertIn("not a disclaimer", payload["system"])
+        self.assertNotIn("tools", payload)
+        self.assertIn('"macro_summary"', payload["messages"][-1]["content"])
+        self.assertIn('"release_events"', payload["messages"][-1]["content"])
+        self.assertNotIn("M15", payload["messages"][-1]["content"])
+        self.assertEqual(payload["messages"][:2], history)
+        self.assertNotIn("macro-test-key", str(payload))
+
     def test_latest_snapshot_and_recent_conversation_are_sent_to_claude(self):
         response = Mock()
         response.json.return_value = {
@@ -134,14 +183,14 @@ class MentorContextTests(unittest.TestCase):
             "missing_evidence": [
                 {"system": "macro_brain", "reason": "Macro report was not supplied."},
                 {
-                    "system": "newswithwilly_calendar",
+                    "system": "economic_calendar",
                     "reason": "Calendar report was not supplied.",
                 },
             ],
             "data_quality": {
                 "systems": {
                     "macro_brain": "unavailable",
-                    "newswithwilly_calendar": "unavailable",
+                    "economic_calendar": "unavailable",
                     "gold_news": "stale",
                 }
             },
@@ -163,7 +212,7 @@ class MentorContextTests(unittest.TestCase):
 
         submitted = post.call_args.kwargs["json"]["messages"][-1]["content"]
         self.assertIn('"macro_brain":"unavailable"', submitted)
-        self.assertIn('"newswithwilly_calendar":"unavailable"', submitted)
+        self.assertIn('"economic_calendar":"unavailable"', submitted)
         self.assertIn('"gold_news":"stale"', submitted)
         self.assertIn("Calendar evidence unavailable.", submitted)
 
